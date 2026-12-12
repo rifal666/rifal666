@@ -1,0 +1,47 @@
+name: Contribution snake
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/snake.yml']
+permissions:
+  contents: write
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Draw public activity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api graphql -f query='{user(login:"rifal666"){contributionsCollection{contributionCalendar{weeks{contributionDays{contributionCount weekday}}}}}}' > "$RUNNER_TEMP/calendar.json"
+          python3 - <<'PY'
+          import json,os
+          weeks=json.load(open(os.environ['RUNNER_TEMP']+'/calendar.json'))['data']['user']['contributionsCollection']['contributionCalendar']['weeks']
+          n=len(weeks)
+          out=[f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n*12} 84" width="1060"><style>@media(prefers-reduced-motion:reduce){{.move{{display:none}}}}</style>']
+          route=[]
+          for y in range(7):
+              for x in (range(n) if y%2==0 else reversed(range(n))):
+                  route.append(f'{x*12} {y*12}')
+                  c=next((d['contributionCount'] for d in weeks[x]['contributionDays'] if d['weekday']==y),0)
+                  color=['302944','70509c','a272e0','d7a7fc','ffb9df'][min(c,4)]
+                  out.append(f'<rect x="{x*12}" y="{y*12}" width="10" height="10" rx="2" fill="#{color}">')
+                  if c:
+                      p=len(route)/(n*7+1)
+                      out.append(f'<animate class="move" attributeName="opacity" values="1;0;1" keyTimes="0;{p};1" calcMode="discrete" dur="24s" repeatCount="indefinite"/>')
+                  out.append('</rect>')
+          for i in range(6,-1,-1):
+              color='ffcb94' if i==0 else 'b38cff'
+              out.append(f'<g class="move"><rect width="10" height="10" rx="3" fill="#{color}"/>')
+              if i==0: out.append('<path stroke="#241733" stroke-width="2" d="M3 3v2M7 3v2"/>')
+              out.append(f'<animateMotion path="M{" L".join(route)}" dur="24s" begin="{i*.065}s" repeatCount="indefinite"/></g>')
+          open('snake.svg','w').write(''.join(out)+'</svg>')
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add snake.svg
+          git diff --cached --quiet || (git commit -m "Refresh contribution snake" && git push)
